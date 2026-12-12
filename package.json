@@ -1,6 +1,6 @@
 {
   "name": "create-nasti",
-  "version": "3.2.0",
+  "version": "4.0.0",
   "description": "Scaffold a new Nasti project — npm create nasti@latest",
   "keywords": [
     "Nasti",
@@ -39,11 +39,11 @@
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {
-    "@clack/prompts": "^1.7.0",
-    "@types/node": "^22.0.0",
+    "@clack/prompts": "^1.9.0",
+    "@types/node": "^20.19.43",
     "mri": "^1.2.0",
-    "picocolors": "^1.1.0",
-    "tsup": "^8.0.0",
-    "typescript": "^5.7.0"
+    "picocolors": "^1.1.1",
+    "tsup": "^8.5.1",
+    "typescript": "^7.0.2"
   }
 }

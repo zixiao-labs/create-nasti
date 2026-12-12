@@ -17,7 +17,7 @@ function Home() {
     <main>
       <h1>Nasti + Solid Start</h1>
       <p>{message()}</p>
-      <button onClick={() => setCount((c) => c + 1)}>count is {count()}</button>
+      <button type="button" onClick={() => setCount((c) => c + 1)}>count is {count()}</button>
     </main>
   )
 }

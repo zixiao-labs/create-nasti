@@ -22,7 +22,7 @@ fully incremental SSR. RSC, automatic route splitting, prerender/SPA mode and
 third-party deployment plugins are not supported by this adapter.
 
 Keep the pinned TanStack runtime/compiler versions together. In particular,
-`@tanstack/start-plugin-core@1.171.55` is a private compiler contract checked
+`@tanstack/start-plugin-core@1.173.1` is a private compiler contract checked
 by Nasti; do not upgrade it independently or add a second `tanstackRouter()`.
 
 Build output is `dist/client/` and `dist/server/server.mjs`, which exports
@@ -30,5 +30,5 @@ Build output is `dist/client/` and `dist/server/server.mjs`, which exports
 adapt the server fetch handler to your platform and serve **only `dist/client/`**
 as public assets; never expose the entire `dist/` directory.
 
-See the [Nasti native integration guide](https://github.com/zixiao-labs/Nasti/blob/v2.9.0/playground/tanstack-react/README.md)
-for adapter limits and optional Redact support.
+See the [Nasti 3 migration guide](https://github.com/zixiao-labs/Nasti/blob/v3.1.0/MIGRATION_3.0.md)
+for the TanStack dependency matrix and optional Redact support.

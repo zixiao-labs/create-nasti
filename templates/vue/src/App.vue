@@ -7,7 +7,7 @@ const count = ref(0)
 <template>
   <main>
     <h1>Nasti + Vue</h1>
-    <button @click="count++">count is {{ count }}</button>
+    <button type="button" @click="count++">count is {{ count }}</button>
     <p>Edit <code>src/App.vue</code> and save to test HMR.</p>
   </main>
 </template>
