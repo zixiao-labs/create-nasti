@@ -15,18 +15,19 @@ import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { installDependencies, type PackageManager } from './install.js'
+import { configureTooling, eslintNodeRange, LINT_OPTIONS, supportsEslint } from './tooling.js'
 
 type TemplateId = 'react-tanstack' | 'react' | 'vue' | 'solid' | 'react-start' | 'solid-start' | 'electron-react'
 const PACKAGE_MANAGERS: PackageManager[] = ['npm', 'pnpm', 'yarn', 'bun']
 
-const TEMPLATES: { id: TemplateId; label: string; hint: string }[] = [
+const TEMPLATES: { id: TemplateId; label: string; hint: string; requiresNode22?: boolean }[] = [
   { id: 'react-tanstack', label: 'React + TanStack Router', hint: 'native file-based routing, lazy route splitting' },
   { id: 'react', label: 'React', hint: 'minimal single-page app' },
   { id: 'vue', label: 'Vue 3', hint: 'single-file components' },
   { id: 'solid', label: 'Solid', hint: 'native JSX compilation and Solid Refresh' },
-  { id: 'react-start', label: 'React + TanStack Start', hint: 'native SSR and server functions, Node >=22.12' },
-  { id: 'solid-start', label: 'Solid + TanStack Start', hint: 'native SSR and server functions, Node >=22.12' },
-  { id: 'electron-react', label: 'Electron + React', hint: 'Electron 41+ main / preload + React renderer' },
+  { id: 'react-start', label: 'React + TanStack Start', hint: 'native SSR and server functions', requiresNode22: true },
+  { id: 'solid-start', label: 'Solid + TanStack Start', hint: 'native SSR and server functions', requiresNode22: true },
+  { id: 'electron-react', label: 'Electron + React', hint: 'Electron 45 ESM main + React renderer', requiresNode22: true },
 ]
 
 // Files shipped under template-safe names get renamed on scaffold. `.gitignore`
@@ -46,6 +47,7 @@ ${pc.bold('Usage')}
 ${pc.bold('Options')}
   -t, --template <name>   ${pc.dim(TEMPLATES.map((t) => t.id).join(' | '))}
       --pm <name>         ${pc.dim('npm | pnpm | yarn | bun  (default: auto-detect)')}
+      --lint <name>       ${pc.dim(LINT_OPTIONS.map((option) => option.value).join(' | '))} (lint + format)
       --install           ${pc.dim('install dependencies without asking')}
       --no-install        ${pc.dim('skip installing dependencies')}
       --git               ${pc.dim('run `git init` without asking')}
@@ -88,12 +90,18 @@ function applyRenames(dir: string): void {
   }
 }
 
-// Stamp the project name into package.json `name` and the index.html <title>.
-function injectName(dir: string, projectName: string): void {
+// Customize the copied manifest and index.html for the new project.
+function configureProject(dir: string, projectName: string, lint: (typeof LINT_OPTIONS)[number]['value'], template: (typeof TEMPLATES)[number]): void {
   const pkgPath = join(dir, 'package.json')
   if (existsSync(pkgPath)) {
     const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
     pkg.name = projectName
+    const tooling = configureTooling(dir, lint, template.id === 'vue')
+    if (tooling) {
+      Object.assign(pkg.devDependencies, tooling.devDependencies)
+      Object.assign(pkg.scripts, tooling.scripts)
+    }
+    if (lint === 'eslint') pkg.engines.node = eslintNodeRange(template.requiresNode22)
     writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`)
   }
   const htmlPath = join(dir, 'index.html')
@@ -112,7 +120,7 @@ function bail(): never {
 
 async function main(): Promise<void> {
   const argv = mri(process.argv.slice(2), {
-    string: ['template', 'pm'],
+    string: ['template', 'pm', 'lint'],
     alias: { t: 'template', h: 'help' },
   })
 
@@ -136,6 +144,10 @@ async function main(): Promise<void> {
   if (!PACKAGE_MANAGERS.includes(pm)) {
     throw new Error(`Unknown package manager "${pm}". Expected: ${PACKAGE_MANAGERS.join(', ')}.`)
   }
+  const lintOption = LINT_OPTIONS.find((option) => option.value === argv.lint)
+  if (argv.lint !== undefined && !lintOption) {
+    throw new Error(`Unknown lint setup "${argv.lint}". Expected: ${LINT_OPTIONS.map((option) => option.value).join(', ')}.`)
+  }
 
   // 1. Target directory
   let dirArg = argv._[0] != null ? String(argv._[0]) : undefined
@@ -152,6 +164,7 @@ async function main(): Promise<void> {
   const projectName = basename(targetDir)
 
   // 2. Overwrite handling
+  let clearExisting = false
   if (!isEmptyDir(targetDir) && !argv.overwrite) {
     const action = await p.select({
       message: `${pc.yellow(dirArg)} is not empty. How would you like to proceed?`,
@@ -162,32 +175,47 @@ async function main(): Promise<void> {
       ],
     })
     if (p.isCancel(action) || action === 'cancel') bail()
-    if (action === 'overwrite') emptyDir(targetDir)
+    clearExisting = action === 'overwrite'
   }
 
   // 3. Template
-  let template = argv.template as TemplateId | undefined
-  if (template && !TEMPLATES.some((t) => t.id === template)) {
-    p.log.warn(`Unknown template ${pc.yellow(template)} — please pick one below.`)
-    template = undefined
+  let selected = TEMPLATES.find((t) => t.id === argv.template)
+  if (argv.template && !selected) {
+    p.log.warn(`Unknown template ${pc.yellow(argv.template)} — please pick one below.`)
   }
-  if (!template) {
+  if (!selected) {
     const picked = await p.select({
       message: 'Select a template:',
-      options: TEMPLATES.map((t) => ({ value: t.id, label: t.label, hint: t.hint })),
+      options: TEMPLATES.map((t) => ({
+        value: t,
+        label: t.label,
+        hint: t.requiresNode22 ? `${t.hint}, Node >=22.12` : t.hint,
+      })),
     })
     if (p.isCancel(picked)) bail()
-    template = picked
+    selected = picked
   }
 
-  if (template === 'react-start' || template === 'solid-start') {
-    const [major, minor] = process.versions.node.split('.').map(Number)
+  const template = selected.id
+  const [major, minor] = process.versions.node.split('.').map(Number)
+  if (selected.requiresNode22) {
     if (major < 22 || (major === 22 && minor < 12)) {
       throw new Error(`The ${template} template requires Node.js >=22.12.0. Current: ${process.versions.node}.`)
     }
   }
 
-  // 4. Scaffold
+  // 4. Lint / format
+  let lint = lintOption?.value ?? 'none'
+  if (!lintOption && process.stdin.isTTY && process.stdout.isTTY) {
+    const picked = await p.select({ message: 'Set up linting and formatting?', options: [...LINT_OPTIONS] })
+    if (p.isCancel(picked)) bail()
+    lint = picked
+  }
+  if (lint === 'eslint' && !supportsEslint(major, minor)) {
+    throw new Error(`ESLint requires Node.js ${eslintNodeRange(selected.requiresNode22)}. Current: ${process.versions.node}. Choose Oxc, Biome or no lint setup on this Node version.`)
+  }
+
+  // 5. Scaffold
   const src = join(templatesRoot(), template)
   if (!existsSync(src)) {
     p.log.error(`Template directory not found: ${src}`)
@@ -195,13 +223,14 @@ async function main(): Promise<void> {
   }
   const scaffold = p.spinner()
   scaffold.start(`Scaffolding into ${pc.cyan(dirArg)}`)
+  if (clearExisting) emptyDir(targetDir)
   mkdirSync(targetDir, { recursive: true })
   cpSync(src, targetDir, { recursive: true })
   applyRenames(targetDir)
-  injectName(targetDir, projectName)
+  configureProject(targetDir, projectName, lint, selected)
   scaffold.stop(`Scaffolded ${pc.cyan(template)} into ${pc.cyan(dirArg)}`)
 
-  // 5. Install dependencies
+  // 6. Install dependencies
   if (install === undefined) {
     const ans = await p.confirm({ message: `Install dependencies with ${pc.cyan(pm)}?` })
     if (p.isCancel(ans)) bail()
@@ -217,7 +246,7 @@ async function main(): Promise<void> {
     installed = result === 'installed'
   }
 
-  // 6. Git
+  // 7. Git
   if (git === undefined) {
     const ans = await p.confirm({ message: 'Initialize a git repository?' })
     if (p.isCancel(ans)) bail()
@@ -227,11 +256,14 @@ async function main(): Promise<void> {
     spawnSync('git', ['init'], { cwd: targetDir, stdio: 'ignore', shell: process.platform === 'win32' })
   }
 
-  // 7. Next steps
+  // 8. Next steps
   const steps = [`cd ${dirArg}`]
   if (!installed) steps.push(`${pm} install`)
   steps.push(runScript(pm, 'dev'))
   let note = steps.map((line) => pc.cyan(line)).join('\n')
+  if (lint !== 'none') {
+    note += `\n\n${pc.dim('# lint and format:')}\n${pc.cyan(runScript(pm, 'lint'))}\n${pc.cyan(runScript(pm, 'fmt'))}`
+  }
   if (template === 'electron-react') {
     note += `\n\n${pc.dim('# build the desktop app:')}\n${pc.cyan(runScript(pm, 'build'))}`
   }

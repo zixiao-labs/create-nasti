@@ -1,6 +1,20 @@
 # Changelog
 
-## Unreleased
+## 4.0.0
+
+- Offer Oxc, Biome, and ESLint + Prettier lint/format setups at scaffold time.
+  Keep TypeScript strict mode enabled for every template and tooling choice.
+- Upgrade all seven templates to Nasti `^3.1.0` and update the native TanStack
+  Router and Start runtime/compiler pins together for Nasti 3.
+- Update React, the Solid 1 compiler stack, and TypeScript. Match the Vue runtime
+  to Nasti's `3.6.0-rc.18` SFC compiler without enabling Vapor Mode.
+- Upgrade the Electron template to Electron `^45.7.0` with an ESM main process
+  and a sandboxed CommonJS preload. Scaffolding this template now requires
+  Node >=22.12, like Start; the CLI and the other templates retain Node 20.19 support.
+- Refresh the CLI's bundled dependencies and its build tooling, keeping tsup on
+  the latest Node-20-compatible major.
+
+## 3.2.0
 
 - Upgrade all seven templates to Nasti `^2.9.0`, retaining the native Router /
   Start integrations, pinned framework compilers and Start's Node >=22.12 gate.

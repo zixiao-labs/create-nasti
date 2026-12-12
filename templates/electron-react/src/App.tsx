@@ -6,7 +6,7 @@ export function App() {
   return (
     <main>
       <h1>Nasti + Electron + React</h1>
-      <button onClick={() => setCount((c) => c + 1)}>count is {count}</button>
+      <button type="button" onClick={() => setCount((c) => c + 1)}>count is {count}</button>
       <p>
         Edit <code>src/App.tsx</code> for the renderer, or{' '}
         <code>src/electron/main.ts</code> for the main process.

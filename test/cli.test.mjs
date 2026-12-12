@@ -14,6 +14,7 @@ const cli = join(root, 'dist/index.js')
 const terminalPreload = new URL('./fixtures/terminal.mjs', import.meta.url).href
 const nodeVersionPreload = new URL('./fixtures/node-version.mjs', import.meta.url).href
 const templates = ['react', 'react-tanstack', 'vue', 'solid', 'react-start', 'solid-start', 'electron-react']
+const node22Templates = new Set(['react-start', 'solid-start', 'electron-react'])
 const fixture = await readFile(new URL('./fixtures/package-manager.cjs', import.meta.url), 'utf8')
 
 async function workspace(t) {
@@ -78,20 +79,22 @@ for (const template of templates) {
     const cwd = await workspace(t)
     const isStart = template.endsWith('-start')
     const result = await startCli(t, cwd, ['my-app', '-t', template, '--no-install', '--no-git', '--pm', 'npm'], {
-      // Scaffolding is offline; exercise Start generation on every CI Node version.
-      MOCK_NODE_VERSION: '22.12.0',
+      MOCK_NODE_VERSION: node22Templates.has(template) ? '22.12.0' : '20.19.0',
     }).completed
     assert.equal(result.code, 0, result.output)
     const project = join(cwd, 'my-app')
     const pkg = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'))
     assert.equal(pkg.name, 'my-app')
-    assert.equal(pkg.devDependencies['@nasti-toolchain/nasti'], '^2.9.0')
-    assert.equal(pkg.engines.node, isStart ? '>=22.12.0' : '^20.19.0 || >=22.12.0')
+    assert.equal(pkg.devDependencies['@nasti-toolchain/nasti'], '^3.1.0')
+    assert.equal(pkg.engines.node, node22Templates.has(template) ? '>=22.12.0' : '^20.19.0 || >=22.12.0')
+    const tsconfig = JSON.parse(await readFile(join(project, 'tsconfig.json'), 'utf8'))
+    assert.equal(tsconfig.compilerOptions.strict, true)
+    assert.equal(pkg.scripts.lint, undefined, 'non-interactive scaffolding defaults to no lint setup')
     if (isStart) {
       await assert.rejects(readFile(join(project, 'index.html')), { code: 'ENOENT' })
       assert.match(await readFile(join(project, 'src/router.tsx'), 'utf8'), /export function getRouter/)
-      assert.equal(pkg.devDependencies['@tanstack/start-plugin-core'], '1.171.55')
-      assert.equal(pkg.dependencies[`@tanstack/${template.startsWith('solid') ? 'solid' : 'react'}-start`], '1.169.4')
+      assert.equal(pkg.devDependencies['@tanstack/start-plugin-core'], '1.173.1')
+      assert.equal(pkg.dependencies[`@tanstack/${template.startsWith('solid') ? 'solid' : 'react'}-start`], '1.170.1')
       assert.equal(pkg.scripts.preview, 'nasti preview')
       assert.equal(pkg.scripts['dev:bundle'], undefined)
       assert.match(await readFile(join(project, '.gitignore'), 'utf8'), /\.nasti/)
@@ -103,7 +106,8 @@ for (const template of templates) {
     assert.match(result.output, /npm install/)
     assert.match(result.output, /npm run dev/)
     if (template === 'electron-react') {
-      assert.equal(pkg.main, 'dist/main.cjs')
+      assert.equal(pkg.devDependencies.electron, '^45.7.0')
+      assert.equal(pkg.main, 'dist/main.mjs')
       assert.equal(pkg.scripts.dev, 'nasti electron')
       assert.equal(pkg.scripts.build, 'nasti electron-build')
       assert.equal(pkg.scripts['dev:renderer'], 'nasti dev')
@@ -112,7 +116,9 @@ for (const template of templates) {
       assert.equal(pkg.scripts['dev:bundle'], 'nasti dev --bundle')
     }
     if (template === 'react-tanstack' || isStart) {
-      assert.equal(pkg.devDependencies['@tanstack/router-generator'], '1.167.46')
+      assert.equal(pkg.devDependencies['@tanstack/router-generator'], '1.169.1')
+      if (template === 'solid-start') assert.equal(pkg.dependencies['@tanstack/solid-router'], '1.170.44')
+      else assert.equal(pkg.dependencies['@tanstack/react-router'], '1.171.0')
       assert.equal(pkg.devDependencies['@nasti-toolchain/plugin-tanstack'], undefined)
       assert.match(await readFile(join(project, 'nasti.config.ts'), 'utf8'), /import .*tanstack.* from '@nasti-toolchain\/nasti'/)
     }
@@ -120,7 +126,6 @@ for (const template of templates) {
       assert.match(await readFile(join(project, 'src/routes/about.lazy.tsx'), 'utf8'), /createLazyFileRoute/)
     }
     if (template.startsWith('solid')) {
-      const tsconfig = JSON.parse(await readFile(join(project, 'tsconfig.json'), 'utf8'))
       assert.equal(tsconfig.compilerOptions.jsx, 'preserve')
       assert.equal(tsconfig.compilerOptions.jsxImportSource, 'solid-js')
       for (const dependency of ['@babel/core', 'babel-preset-solid', 'solid-refresh']) {
@@ -133,12 +138,56 @@ for (const template of templates) {
     assert.equal(pkg.dependencies['@tanstack/redact'], undefined)
     if (template === 'vue') {
       assert.equal(pkg.dependencies.vue, pkg.devDependencies['@vue/compiler-sfc'])
-      assert.match(pkg.dependencies.vue, /^\^3\.5\./)
+      assert.equal(pkg.dependencies.vue, '3.6.0-rc.18')
     }
   })
 }
 
-for (const template of ['react-start', 'solid-start']) {
+for (const [lint, dependency, configs] of [
+  ['oxc', 'oxlint', ['.oxlintrc.json', '.oxfmtrc.json']],
+  ['biome', '@biomejs/biome', ['biome.json']],
+  ['eslint', 'eslint', ['eslint.config.mjs', '.prettierrc.json', '.prettierignore']],
+]) {
+  test(`adds only the selected ${lint} tooling`, { timeout: 15_000 }, async (t) => {
+    const cwd = await workspace(t)
+    const result = await startCli(t, cwd, ['my-app', '-t', 'vue', '--lint', lint, '--no-install', '--no-git'], {
+      MOCK_NODE_VERSION: '20.19.0',
+    }).completed
+    assert.equal(result.code, 0, result.output)
+    const project = join(cwd, 'my-app')
+    const pkg = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'))
+    for (const name of ['oxlint', '@biomejs/biome', 'eslint']) {
+      assert.equal(Boolean(pkg.devDependencies[name]), name === dependency, name)
+    }
+    for (const script of ['lint', 'fmt', 'fmt:check']) assert.ok(pkg.scripts[script], script)
+    for (const file of configs) assert.ok(await readFile(join(project, file), 'utf8'))
+    if (lint === 'eslint') assert.equal(pkg.engines.node, '^20.19.0 || ^22.13.0 || >=24.0.0')
+    assert.match(result.output, /npm run lint/)
+  })
+}
+
+test('ESLint intersects its Node support with the selected template', { timeout: 15_000 }, async (t) => {
+  const cwd = await workspace(t)
+  const args = ['my-app', '-t', 'electron-react', '--lint', 'eslint', '--no-install', '--no-git']
+  const unsupported = await startCli(t, cwd, args, { MOCK_NODE_VERSION: '22.12.0' }).completed
+  assert.equal(unsupported.code, 1, unsupported.output)
+  assert.match(unsupported.output, /ESLint requires Node\.js \^22\.13\.0 \|\| >=24\.0\.0/)
+  await assert.rejects(readFile(join(cwd, 'my-app/package.json')), { code: 'ENOENT' })
+  const supported = await startCli(t, cwd, args, { MOCK_NODE_VERSION: '22.13.0' }).completed
+  assert.equal(supported.code, 0, supported.output)
+  const pkg = JSON.parse(await readFile(join(cwd, 'my-app/package.json'), 'utf8'))
+  assert.equal(pkg.engines.node, '^22.13.0 || >=24.0.0')
+})
+
+test('rejects an unknown lint setup before scaffolding', { timeout: 15_000 }, async (t) => {
+  const cwd = await workspace(t)
+  const result = await startCli(t, cwd, ['my-app', '-t', 'react', '--lint', 'invalid', '--no-install', '--no-git']).completed
+  assert.equal(result.code, 1, result.output)
+  assert.match(result.output, /Unknown lint setup "invalid"/)
+  await assert.rejects(readFile(join(cwd, 'my-app/package.json')), { code: 'ENOENT' })
+})
+
+for (const template of node22Templates) {
   for (const version of ['20.19.0', '22.11.0']) {
     test(`rejects ${template} on Node ${version} before creating files or installing`, { timeout: 15_000 }, async (t) => {
       const cwd = await workspace(t)

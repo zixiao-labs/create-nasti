@@ -49,7 +49,7 @@ npm create nasti@latest my-app -- --template react-tanstack
 | `solid` | Solid 单页应用，原生 JSX 编译与 Solid Refresh |
 | `react-start` | React + TanStack Start，原生 SSR 与 server functions（Node ≥22.12） |
 | `solid-start` | Solid + TanStack Start，原生 SSR 与 server functions（Node ≥22.12） |
-| `electron-react` | Electron 41+ 主进程 / Preload + React 渲染层，`dev` 直接启动桌面窗口 |
+| `electron-react` | Electron 45 ESM 主进程 + React 渲染层，`dev` 直接启动桌面窗口（Node ≥22.12） |
 
 创建完成后：
 
@@ -59,15 +59,15 @@ npm install        # 若创建时未自动安装
 npm run dev
 ```
 
-Electron 模板中，`npm run dev` 启动桌面开发环境，`npm run build` 同时构建主进程、Preload 和渲染层。只调试渲染层时可运行 `npm run dev:renderer`；原有 `electron` / `electron:build` 脚本仍可使用。`preview` 仅预览 Web 渲染层，不会启动桌面窗口。
+Electron 模板中，`npm run dev` 直接启动桌面窗口，`npm run build` 输出 ESM 主进程 `dist/main.mjs`、供沙箱使用的 CommonJS preload `dist/preload.cjs` 和 `dist/renderer/`。构建后可用 `npx electron .` 启动桌面应用。只调试渲染层时可运行 `npm run dev:renderer`；原有 `electron` / `electron:build` 脚本仍可使用。`preview` 仅预览 Web 渲染层，不会启动桌面窗口。
 
-## Nasti 2.9 模板基线
+## Nasti 3.1 模板基线
 
-脚手架生成的项目默认基于 **[Nasti](https://github.com/zixiao-labs/Nasti/releases/tag/v2.9.0) ^2.9.0**（Rolldown / Oxc 驱动），会接收后续兼容的 2.x 更新。2.9.0 保留 2.8 的原生框架集成与 2.8.1 的 npm 可选 peer 解析修复，并改进 Start 状态保留与开发日志，无需 `legacy-peer-deps` 或关闭 peer 校验。React 使用 ^19.2.8，Vue 与 `@vue/compiler-sfc` 使用匹配的 ^3.5.42 稳定版本，Solid 使用上游验证的 1.9.17。
+脚手架生成的项目默认基于 **[Nasti](https://github.com/zixiao-labs/Nasti/releases/tag/v3.1.0) ^3.1.0**（Rolldown / Oxc 驱动）。React 使用 ^19.3.1，Solid 使用 Nasti 验证过的 1.9.20。Vue 与 `@vue/compiler-sfc` 一起锁定在 Nasti 3.1 自带编译器的版本 `3.6.0-rc.18`。
 
-`react-tanstack` 使用 Nasti 主包内置的 `tanstackRouter()`，不再安装独立的 `@nasti-toolchain/plugin-tanstack`。内置适配不支持自动提取路由组件；模板以 `index.lazy.tsx` / `about.lazy.tsx` 显式保留路由分包。文件路由生成器固定为 `@tanstack/router-generator@1.167.46`，React Router 固定为 1.170.46。
+`react-tanstack` 使用 Nasti 主包内置的 `tanstackRouter()`，不安装独立的 `@nasti-toolchain/plugin-tanstack`。内置适配不支持自动提取路由组件；模板以 `index.lazy.tsx` / `about.lazy.tsx` 显式保留路由分包。文件路由生成器固定为 `@tanstack/router-generator@1.169.1`，React Router 固定为 1.171.0。
 
-模板保持最小配置，直接使用新版默认的 JSX / Fast Refresh、Vue SFC 与构建管线；React Compiler、RSC 和 Vue 3.6 Vapor Mode 属于显式启用的实验功能，不默认添加依赖或打开配置。需要时请参考 [Nasti 官方文档](https://github.com/zixiao-labs/Nasti#react-pipeline)。
+模板使用默认的 JSX / Fast Refresh、Vue SFC 与构建管线，不启用 React Compiler、RSC 或 Vue Vapor Mode。需要时请参考 [Nasti 官方文档](https://github.com/zixiao-labs/Nasti#react-pipeline)。
 
 - **per-chunk CSS 抽取** —— 生产构建按 chunk 自动拆分 CSS、带 hash 文件名并注入 `<link>`，零配置。
 - **实验性完整打包 dev 模式** —— SPA 模板（`react` / `react-tanstack` / `vue` / `solid`）内置 `dev:bundle` 脚本，走 Rolldown 原生 dev 引擎提供内存打包产物：
@@ -100,7 +100,7 @@ npm run preview
 
 Start 模板直接使用 Nasti 原生 client / SSR 管线，不调用 Vite。默认从 `src/router.tsx` 的 `getRouter()` 和 `src/routes/` 生成入口，不需要 `index.html`；首页包含 server-function loader 和计数器，Solid 文档壳包含 `HydrationScript`。
 
-这两个模板要求 **Node ≥22.12**。按 [Nasti 2.9 官方基线](https://github.com/zixiao-labs/Nasti/blob/v2.9.0/playground/tanstack-react/README.md)，Start runtime 固定为 1.169.4，`@tanstack/start-plugin-core` 固定为 **1.171.55**，`@tanstack/router-generator` 固定为 **1.167.46**。不要单独扩大这些版本范围：Nasti 依赖上游私有编译器契约。所有可选编译器均显式安装在生成的应用内。
+这两个模板要求 **Node ≥22.12**。按 [Nasti 3.x 迁移指南](https://github.com/zixiao-labs/Nasti/blob/v3.1.0/MIGRATION_3.0.md)，React / Solid Start 均固定为 1.170.1，React Router 固定为 1.171.0，Solid Router 固定为 1.170.44，`@tanstack/start-plugin-core` 固定为 **1.173.1**，`@tanstack/router-generator` 固定为 **1.169.1**。不要单独升级这些版本：Nasti 依赖上游私有编译器接口。相关编译器依赖均显式安装在生成的应用内。
 
 生产构建输出 `dist/client/` 与 `dist/server/server.mjs`（导出 `{ fetch(request) }`），`nasti preview` 自动提供 SSR。**不要将整个 `dist/` 作为静态目录暴露**，只公开 `dist/client/`。生产平台部署适配由应用负责，preview 不等同于部署插件。
 
@@ -111,7 +111,7 @@ Start 开发模式通过原生客户端模块图提供 React / Solid Refresh，�
 Redact 不默认启用，也不加入普通模板依赖。React 19 SPA / React Start 项目可显式安装上游已验证的版本：
 
 ```bash
-npm install @tanstack/redact@0.2.1
+npm install @tanstack/redact@0.3.1
 ```
 
 ```ts
@@ -132,10 +132,25 @@ export default defineConfig({
 | --- | --- |
 | `-t, --template <name>` | 指定模板：`react-tanstack` / `react` / `vue` / `solid` / `react-start` / `solid-start` / `electron-react` |
 | `--pm <name>` | 指定包管理器：`npm` / `pnpm` / `yarn` / `bun`（默认自动探测） |
+| `--lint <name>` | 配置 lint 和格式化：`oxc` / `biome` / `eslint` / `none` |
 | `--install` / `--no-install` | 是否自动安装依赖（默认询问） |
 | `--git` / `--no-git` | 是否执行 `git init`（默认询问） |
 | `--overwrite` | 目标目录非空时清空后继续 |
 | `-h, --help` | 查看帮助 |
+
+## Lint、格式化和 TypeScript
+
+交互式创建时可选择 **Oxc（Oxlint + Oxfmt）**、**Biome**、**ESLint + Prettier** 或不配置；非交互模式未指定 `--lint` 时不添加工具。
+
+```bash
+npm create nasti@latest my-app -- --template vue --lint biome
+cd my-app
+npm run lint        # 检查代码
+npm run fmt         # 写入格式化结果
+npm run fmt:check   # 仅检查格式，可用于 CI
+```
+
+所有模板默认启用 TypeScript `strict: true`。ESLint 选项使用 ESLint 10，额外要求 Node `^20.19.0 || ^22.13.0 || >=24.0.0`，并使用 `typescript-eslint` 支持的 TypeScript 6；其余选项使用 TypeScript 7。Vue 模板中，Oxlint 检查 SFC 脚本而不检查模板表达式；Biome 启用实验性的完整 SFC 支持，ESLint 则使用 Vue 插件。
 
 ## 包管理器
 
@@ -146,8 +161,8 @@ export default defineConfig({
 ## 系统要求
 
 - Node.js **^20.19.0 或 ≥ 22.12.0**，与 Nasti / Rolldown 的运行要求一致（不支持 Node 21）。
-- `react-start` / `solid-start` 模板另需 **Node ≥22.12**；旧 Node 会在生成文件、安装依赖前得到明确错误。
-- `electron-react` 模板默认安装 **Electron ^41**，主进程 / Preload 的编译目标为 `node22`；这不等同于运行脚手架所需的宿主 Node 版本。
+- `react-start`、`solid-start` 和 `electron-react` 模板另需 **Node ≥22.12**；旧 Node 会在生成文件、安装依赖前得到明确错误。
+- `electron-react` 模板默认安装 **Electron ^45.7.0**，主进程 / Preload 的编译目标仍为 `node22`。
 
 ## 开发与验证
 
@@ -158,9 +173,9 @@ npm test
 npm run test:templates
 ```
 
-`npm test` 覆盖七套模板生成、Start 的 Node 版本限制、原生 Router / Solid 配置、包管理器选择、安装期间 spinner 动画、安装失败 / 大量日志 / 取消等回归场景，不访问网络。
+`npm test` 覆盖七套模板生成、TypeScript 严格模式、lint 工具选择、Start 和 Electron 的 Node 版本限制，以及包管理器和安装进度等回归场景，不访问网络。
 
-`test:templates` 在临时目录中逐一生成七套模板，联网安装真实依赖并验证生产构建、TypeScript 检查及开发入口。Start 额外验证 dev / preview 的 SSR、server-function loader、深层路由、客户端资源与非公开文件隔离。此脚本不运行浏览器 hydration / 点击测试。Electron 仅验证编译产物和渲染层，不下载或启动桌面二进制。
+`test:templates` 在临时目录中生成七套模板，联网安装真实依赖并验证生产构建、TypeScript 检查、开发入口及三种 lint / 格式化配置。Start 额外验证 dev / preview 的 SSR、server-function loader、深层路由、客户端资源与非公开文件隔离。此脚本不运行浏览器 hydration / 点击测试。Electron 额外验证开发和生产的主进程与 preload 产物，但不下载或启动桌面二进制。
 
 ## License
 

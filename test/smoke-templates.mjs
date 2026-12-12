@@ -77,7 +77,7 @@ async function checkServer(project, template, command = 'dev') {
         assert.doesNotMatch(await privateFile.text(), /Hello from the server!/)
       }
       if (command === 'dev') {
-        // Start 2.9 serves compiled client modules for HMR, never raw server handlers.
+        // Start serves compiled client modules for HMR, never raw server handlers.
         for (const path of ['/src/router.tsx', '/src/routes/index.tsx']) {
           const module = await fetch(new URL(path, origin), { signal: AbortSignal.timeout(10_000) })
           assert.equal(module.status, 200, `dev must compile ${path} for the client`)
@@ -121,14 +121,34 @@ async function checkServer(project, template, command = 'dev') {
   }
 }
 
+async function scaffold(name, template, lint) {
+  await run(process.execPath, [
+    join(root, 'dist/index.js'), name, '-t', template, '--lint', lint, '--install', '--no-git', '--pm', 'npm',
+  ], workspace)
+  const project = join(workspace, name)
+  await access(join(project, 'node_modules/@nasti-toolchain/nasti/bin/nasti.js'))
+  return project
+}
+
+async function checkTooling(project) {
+  for (const script of ['lint', 'fmt', 'fmt:check']) await run(npm, ['run', script], project)
+}
+
 try {
-  for (const template of ['react', 'react-tanstack', 'vue', 'solid', 'react-start', 'solid-start', 'electron-react']) {
-    const project = join(workspace, template)
+  for (const [template, lint] of [
+    ['react', 'none'],
+    ['react-tanstack', 'eslint'],
+    ['vue', 'eslint'],
+    ['solid', 'biome'],
+    ['react-start', 'oxc'],
+    ['solid-start', 'biome'],
+    ['electron-react', 'none'],
+  ]) {
     console.log(`\nVerifying ${template}`)
-    await run(process.execPath, [join(root, 'dist/index.js'), template, '-t', template, '--install', '--no-git', '--pm', 'npm'], workspace)
-    await access(join(project, 'node_modules/@nasti-toolchain/nasti/bin/nasti.js'))
+    const project = await scaffold(template, template, lint)
     await run(npm, ['run', 'build'], project)
-    await run(process.execPath, [join(project, 'node_modules/typescript/bin/tsc'), '--noEmit'], project)
+    if (lint !== 'none') await checkTooling(project)
+    await run(npm, ['exec', '--no', '--', 'tsc', '--noEmit'], project)
     if (template.endsWith('-start')) {
       await access(join(project, 'dist/server/server.mjs'))
       await access(join(project, 'dist/client'))
@@ -138,12 +158,23 @@ try {
       assert.match(await readFile(join(project, html), 'utf8'), /<script[^>]*src=/)
     }
     if (template === 'electron-react') {
-      await access(join(project, 'dist/main.cjs'))
-      await access(join(project, 'dist/preload.cjs'))
+      // Exercise the desktop dev compiler as well as the normal renderer server,
+      // without requiring an Electron binary or GUI on CI.
+      await run(npm, ['run', 'dev', '--', '--no-spawn', '--port', '0', '--host', '127.0.0.1'], project)
+      for (const dir of ['dist', '.nasti']) {
+        const main = join(project, dir, 'main.mjs')
+        assert.match(await readFile(main, 'utf8'), /import\.meta\.url/)
+        await run(process.execPath, ['--check', main], project)
+        await access(join(project, dir, 'preload.cjs'))
+      }
     }
     await checkServer(project, template)
   }
-  console.log('\nAll seven templates passed installation, build, typecheck and dev smoke tests; Start SSR preview passed.')
+  for (const lint of ['oxc', 'biome']) {
+    console.log(`\nVerifying Vue tooling with ${lint}`)
+    await checkTooling(await scaffold(`vue-${lint}`, 'vue', lint))
+  }
+  console.log('\nAll seven templates, Start SSR preview and all three lint/format setups passed.')
 } finally {
   // Only remove this test's own uniquely allocated workspace.
   await rm(workspace, { recursive: true, force: true })
